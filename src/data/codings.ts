@@ -113,7 +113,8 @@ const has = (s: string, ...words: string[]) => words.some((w) => s.includes(w));
 /** Подобрать каталог кодировок по марке, модели, кузову и году. */
 export function detectCodingPreset(make?: string, model?: string, year?: number, body?: string): string | undefined {
   const mk = (make || '').toLowerCase().replace(/ё/g, 'е');
-  const md = ` ${(model || '').toLowerCase()} ${(body || '').toLowerCase()} `;
+  // «А5», «В9», «С8» часто набирают кириллицей — приводим к латинице
+  const md = ` ${(model || '').toLowerCase()} ${(body || '').toLowerCase()} `.replace(/[авс](?=\d)/g, (c) => (c === 'а' ? 'a' : c === 'в' ? 'b' : 'c'));
   const y = year || 0;
   const isVW = has(mk, 'volkswagen', 'vw', 'фольксваген');
   const isSkoda = has(mk, 'skoda', 'шкода');

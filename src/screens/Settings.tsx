@@ -52,7 +52,7 @@ export default function Settings() {
       listDocuments().then(setAutoFiles).catch(() => {});
     } catch (e: any) {
       if (e?.name !== 'AbortError') toast('Ошибка: ' + (e?.message || e), 'danger');
-      else await setSetting('lastBackupAt', Date.now());
+      else toast('Копия не сохранена: отправка отменена', 'info');
     } finally {
       setBusy('');
     }

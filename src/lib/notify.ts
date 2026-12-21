@@ -1,7 +1,7 @@
 // Напоминания: системные уведомления на Android, значок на иконке и календарь (.ics) для iPhone.
 import { getAll, getSetting, setSetting } from '../data/db';
 import { buildWidgetData, pushWidget } from './widget';
-import { buildReminders, currentMileage, docMeta, effectiveExpiry, fineInfo, nextService } from '../data/logic';
+import { buildReminders, currentMileage, discountedAmount, docMeta, effectiveExpiry, FINE_DISCOUNT_PERCENT, fineInfo, nextService } from '../data/logic';
 import type { Car, DocEntry, Fine, FuelEntry, ServiceEntry, TireSet } from '../data/types';
 import { mountedSet } from '../data/tires';
 import type { PlanOverrides } from '../data/maintenance';
@@ -50,8 +50,8 @@ export async function collectDeadlines(): Promise<Deadline[]> {
     if (fi.discountUntil && fi.discountUntil > Date.now()) {
       out.push({
         key: `fine-d:${f.id}`,
-        title: 'Скидка 50% на штраф заканчивается',
-        body: `${what}: ${money(Math.round(f.amount / 2))} вместо ${money(f.amount)} до ${dateShort(fi.discountUntil)}`,
+        title: `Скидка ${FINE_DISCOUNT_PERCENT}% на штраф заканчивается`,
+        body: `${what}: ${money(discountedAmount(f.amount), true)} вместо ${money(f.amount)} до ${dateShort(fi.discountUntil)}`,
         at: fi.discountUntil,
         offsets: [5, 2, 0],
         route: `#/fines/${f.id}`,

@@ -48,7 +48,7 @@ export function buildWidgetData(d: { cars: Car[]; fuel: FuelEntry[]; services: S
     const sum = infos.reduce((a, i) => a + i.toPay, 0);
     const disc = infos.filter((i) => i.discountActive && i.daysToDiscountEnd !== undefined).sort((a, b) => a.daysToDiscountEnd! - b.daysToDiscountEnd!)[0];
     lines.push({
-      text: `Штрафы: ${unpaid.length} ${plural(unpaid.length, 'неоплаченный', 'неоплаченных', 'неоплаченных')} · ${money(sum)}${disc?.discountUntil ? ` · скидка до ${dateShort(disc.discountUntil)}` : ''}`,
+      text: `Штрафы: ${unpaid.length} ${plural(unpaid.length, 'неоплаченный', 'неоплаченных', 'неоплаченных')} · ${money(sum, true)}${disc?.discountUntil ? ` · скидка до ${dateShort(disc.discountUntil)}` : ''}`,
       tone: infos.some((i) => i.overdue) ? 'danger' : 'warn',
     });
   } else lines.push({ text: 'Неоплаченных штрафов нет', tone: 'ok' });

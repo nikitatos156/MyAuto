@@ -34,7 +34,7 @@ export default function More() {
           <Row
             icon={<LuSiren />}
             title="Штрафы"
-            subtitle={unpaid.length ? `Не оплачено: ${unpaid.length} на ${money(sum)}` : 'Неоплаченных нет'}
+            subtitle={unpaid.length ? `Не оплачено: ${unpaid.length} на ${money(sum, true)}` : 'Неоплаченных нет'}
             right={unpaid.length ? <Badge tone="danger">{unpaid.length}</Badge> : undefined}
             onClick={() => go('#/fines')}
           />

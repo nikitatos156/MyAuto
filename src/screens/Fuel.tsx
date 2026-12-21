@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LuFuel, LuPaperclip, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { del, get, getAll, put, stamp, uid, useQuery } from '../data/db';
-import { consumption, currentMileage, isAdBlue } from '../data/logic';
+import { consumption, currentMileage, fuelAutoFill, isAdBlue, type FuelField } from '../data/logic';
 import type { FuelEntry, ServiceEntry } from '../data/types';
 import { removeAttachments } from '../lib/attachments';
 import { dateHuman, fromDateTimeInput, money, monthTitle, num, parseNum, timeShort, toDateTimeInput } from '../lib/format';
@@ -149,7 +149,8 @@ export function FuelForm({ id }: { id?: string }) {
   const [payment, setPayment] = useState('');
   const [notes, setNotes] = useState('');
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [lastEdited, setLastEdited] = useState<'liters' | 'price' | 'total' | null>(null);
+  const fixedFields = useRef(new Set<FuelField>()); // введено вручную или взято из чека
+  const autoField = useRef<FuelField | undefined>(undefined); // посчитано приложением
 
   const all = useQuery(async () => ({ fuel: await getAll<FuelEntry>('fuel'), services: await getAll<ServiceEntry>('services') }), []);
   const theCar = cars.find((c) => c.id === carId) || car;
@@ -219,16 +220,19 @@ export function FuelForm({ id }: { id?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [station, loaded, theCar?.id]);
 
-  // авто-расчёт третьего значения из двух
-  useEffect(() => {
-    const l = parseNum(litersV);
-    const p = parseNum(price);
-    const t = parseNum(total);
-    if (lastEdited === 'total' && t && p) setLiters(String(Math.round((t / p) * 100) / 100));
-    else if (lastEdited === 'total' && t && l) setPrice(String(Math.round((t / l) * 100) / 100));
-    else if ((lastEdited === 'liters' || lastEdited === 'price') && l && p) setTotal(String(Math.round(l * p * 100) / 100));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [litersV, price, total]);
+  // авто-расчёт третьего значения из двух; введённое вручную и взятое из чека не меняем
+  const editFuel = (field: FuelField, v: string) => {
+    const setters = { liters: setLiters, price: setPrice, total: setTotal };
+    setters[field](v);
+    if (parseNum(v)) fixedFields.current.add(field);
+    else fixedFields.current.delete(field);
+    if (autoField.current === field) autoField.current = undefined;
+    const values = { liters: parseNum(litersV), price: parseNum(price), total: parseNum(total), [field]: parseNum(v) };
+    const next = fuelAutoFill(values, field, fixedFields.current, autoField.current);
+    if (!next) return;
+    setters[next.field](String(next.value));
+    autoField.current = next.field;
+  };
 
   if (!loaded || !theCar) return <Page title="Заправка" back="#/fuel"><div /></Page>;
 
@@ -247,14 +251,17 @@ export function FuelForm({ id }: { id?: string }) {
     if (qr) got.push('QR-код');
     if (r.liters && !parseNum(litersV)) {
       setLiters(String(r.liters));
+      fixedFields.current.add('liters');
       got.push(`${r.liters} л`);
     }
     if (r.price && !parseNum(price)) {
       setPrice(String(r.price));
+      fixedFields.current.add('price');
       got.push(`${r.price} ₽/л`);
     }
     if (r.total && !parseNum(total)) {
       setTotal(String(r.total));
+      fixedFields.current.add('total');
       got.push(`${r.total} ₽`);
     }
     const st = station || r.station;
@@ -275,7 +282,6 @@ export function FuelForm({ id }: { id?: string }) {
       setDate(toDateTimeInput(r.date));
       got.push('дата');
     }
-    setLastEdited(null);
     toast(got.length ? `Из чека: ${got.join(', ')}` : 'Не удалось прочитать чек — заполните вручную', got.length ? 'ok' : 'danger');
   };
 
@@ -342,13 +348,13 @@ export function FuelForm({ id }: { id?: string }) {
         </Field>
         <div className="grid-3">
           <Field label="Литры">
-            <NumInput value={litersV} onChange={(v) => (setLiters(v), setLastEdited('liters'))} placeholder="0" />
+            <NumInput value={litersV} onChange={(v) => editFuel('liters', v)} placeholder="0" />
           </Field>
           <Field label="Цена ₽/л">
-            <NumInput value={price} onChange={(v) => (setPrice(v), setLastEdited('price'))} placeholder="0" />
+            <NumInput value={price} onChange={(v) => editFuel('price', v)} placeholder="0" />
           </Field>
           <Field label="Сумма ₽">
-            <NumInput value={total} onChange={(v) => (setTotal(v), setLastEdited('total'))} placeholder="0" />
+            <NumInput value={total} onChange={(v) => editFuel('total', v)} placeholder="0" />
           </Field>
         </div>
         {!isAdBlue(fuelType) && <Toggle checked={fullTank} onChange={setFullTank} label="Полный бак" hint="Нужен для точного расчёта расхода" />}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { LuCircleCheck, LuClipboardPaste, LuCopy, LuExternalLink, LuIdCard, LuPencil, LuPlus, LuSearch, LuSiren, LuTrash2 } from 'react-icons/lu';
 import { del, get, getAll, put, stamp, uid, useQuery } from '../data/db';
-import { discountAllowed, fineInfo, normPlate, parseFineText } from '../data/logic';
+import { discountAllowed, FINE_DISCOUNT_DAYS, FINE_DISCOUNT_PERCENT, fineInfo, normPlate, parseFineText } from '../data/logic';
 import type { DocEntry, Fine } from '../data/types';
 import { removeAttachments } from '../lib/attachments';
 import { dateShort, fromDateInput, money, parseNum, relDays, toDateInput } from '../lib/format';
@@ -146,9 +146,9 @@ export function FineList() {
       <Card className={cx('fines-hero', unpaid.length > 0 && 'has-debt')}>
         <div>
           <div className="eyebrow">К оплате</div>
-          <div className="fines-sum num">{money(toPay)}</div>
+          <div className="fines-sum num">{money(toPay, true)}</div>
           <div className="muted small">
-            {unpaid.length ? `${unpaid.length} неоплач.` : 'Неоплаченных нет'} · оплачено в этом году {money(paidYear)}
+            {unpaid.length ? `${unpaid.length} неоплач.` : 'Неоплаченных нет'} · оплачено в этом году {money(paidYear, true)}
           </div>
         </div>
         <Button variant={unpaid.length ? 'secondary' : 'primary'} icon={<LuSearch />} onClick={() => setCheckOpen(true)}>
@@ -185,8 +185,8 @@ export function FineList() {
                 subtitle={[dateShort(f.violationDate || f.resolutionDate), car?.model, f.place].filter(Boolean).join(' · ')}
                 right={
                   <div className="row-right-stack">
-                    <b className="num">{money(f.status === 'paid' ? f.paidAmount ?? f.amount : fi.toPay)}</b>
-                    {f.status === 'unpaid' && fi.discountActive && <small className="text-ok">−50% до {dateShort(fi.discountUntil)}</small>}
+                    <b className="num">{money(f.status === 'paid' ? f.paidAmount ?? f.amount : fi.toPay, true)}</b>
+                    {f.status === 'unpaid' && fi.discountActive && <small className="text-ok">−{FINE_DISCOUNT_PERCENT}% до {dateShort(fi.discountUntil)}</small>}
                     {f.status === 'unpaid' && fi.overdue && <small className="text-danger">просрочен</small>}
                     {f.status === 'paid' && <small className="muted">оплачен</small>}
                   </div>
@@ -252,14 +252,14 @@ export function FineDetail({ id }: { id: string }) {
           {car && <span className="muted">{car.make} {car.model}</span>}
         </div>
         <div className="fine-amount num">
-          {money(f.status === 'paid' ? f.paidAmount ?? f.amount : fi.toPay)}
+          {money(f.status === 'paid' ? f.paidAmount ?? f.amount : fi.toPay, true)}
           {f.status === 'unpaid' && fi.discountActive && <s className="muted">{money(f.amount)}</s>}
         </div>
         {f.status === 'unpaid' && fi.discountActive && (
-          <div className="text-ok small">Скидка 50% действует до {dateShort(fi.discountUntil)} ({relDays(fi.discountUntil!)})</div>
+          <div className="text-ok small">Скидка {FINE_DISCOUNT_PERCENT}% действует до {dateShort(fi.discountUntil)} ({relDays(fi.discountUntil!)})</div>
         )}
         {f.status === 'unpaid' && !fi.discountActive && fi.dueDate && <div className="small muted">Оплатить до ~{dateShort(fi.dueDate)}</div>}
-        {!discountAllowed(f.article) && <div className="small muted">По этой статье скидка 50% не предусмотрена</div>}
+        {!discountAllowed(f.article) && <div className="small muted">По этой статье скидка не предусмотрена</div>}
       </Card>
       <Card>
         <div className="kv-list">
@@ -382,9 +382,9 @@ export function FineForm({ id, paste }: { id?: string; paste?: boolean }) {
   const save = async () => {
     const amount = parseNum(f.amount);
     if (!amount) return toast('Укажите сумму штрафа', 'danger');
-    // без даты не посчитать ни скидку 50%, ни срок оплаты
+    // без даты не посчитать ни скидку, ни срок оплаты
     if (!f.resolutionDate && !f.violationDate && (orig?.status ?? 'unpaid') === 'unpaid')
-      return toast('Укажите дату постановления — от неё считаются скидка 50% и срок оплаты', 'danger');
+      return toast('Укажите дату постановления — от неё считаются скидка и срок оплаты', 'danger');
     const fine: Fine = stamp(
       {
         ...(orig || { id: uid(), createdAt: Date.now(), status: 'unpaid' as const, source: paste ? 'paste' : 'manual' }),
@@ -479,7 +479,7 @@ export function FineForm({ id, paste }: { id?: string; paste?: boolean }) {
           <Field label="Дата нарушения">
             <Input type="date" {...inp('violationDate')} />
           </Field>
-          <Field label="Дата постановления" hint="от неё считаются 20 дней скидки">
+          <Field label="Дата постановления" hint={`от неё считаются ${FINE_DISCOUNT_DAYS} дней скидки`}>
             <Input type="date" {...inp('resolutionDate')} />
           </Field>
         </div>

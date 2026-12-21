@@ -47,8 +47,11 @@ export interface ConsumptionInfo {
 }
 
 export function consumption(entries: FuelEntry[]): ConsumptionInfo {
-  const list = entries
-    .filter((e) => !isAdBlue(e.fuelType) && e.mileage)
+  const fuel = entries.filter((e) => !isAdBlue(e.fuelType));
+  // заправки без пробега: их литры относим к отрезку между полными баками по дате
+  const noMileage = new Set(fuel.filter((e) => !e.mileage));
+  const list = fuel
+    .filter((e) => e.mileage)
     .sort((a, b) => a.mileage! - b.mileage! || a.date - b.date);
   const perEntry = new Map<string, number>();
   let prevFull: FuelEntry | null = null;
@@ -59,6 +62,13 @@ export function consumption(entries: FuelEntry[]): ConsumptionInfo {
   for (const e of list) {
     if (prevFull) acc += e.liters;
     if (e.fullTank) {
+      if (prevFull) {
+        for (const x of noMileage) {
+          if (x.date <= prevFull.date || x.date > e.date) continue;
+          acc += x.liters;
+          noMileage.delete(x);
+        }
+      }
       if (prevFull && e.mileage! > prevFull.mileage!) {
         const d = e.mileage! - prevFull.mileage!;
         const c = (acc / d) * 100;
@@ -74,6 +84,30 @@ export function consumption(entries: FuelEntry[]): ConsumptionInfo {
     }
   }
   return { avg: distance ? (litersSum / distance) * 100 : undefined, last, perEntry, distance, liters: litersSum };
+}
+
+// --- форма заправки: третье значение из двух ---
+export type FuelField = 'liters' | 'price' | 'total';
+
+/**
+ * Какое поле пересчитать после правки `edited`. Введённое вручную или взятое из чека (`fixed`) не меняется:
+ * если заданы все три, а сумма не равна литрам × цену, значит, в чеке скидка.
+ * `auto` — поле, которое посчитало само приложение.
+ */
+export function fuelAutoFill(
+  v: Record<FuelField, number | undefined>,
+  edited: FuelField,
+  fixed: ReadonlySet<FuelField>,
+  auto?: FuelField,
+): { field: FuelField; value: number } | null {
+  if (!v[edited]) return null;
+  const { liters: l, price: p, total: t } = v;
+  const r = (x: number) => Math.round(x * 100) / 100;
+  const free = (f: FuelField) => f !== edited && !fixed.has(f);
+  if (edited !== 'total' && free('total')) return l && p ? { field: 'total', value: r(l * p) } : null;
+  if (free('liters') && (!l || auto === 'liters') && t && p) return { field: 'liters', value: r(t / p) };
+  if (free('price') && t && l) return { field: 'price', value: r(t / l) };
+  return null;
 }
 
 // --- следующее ТО ---
@@ -109,7 +143,13 @@ export function nextServiceNumber(carId: string, services: ServiceEntry[]) {
 }
 
 // --- штрафы ---
-// Статьи КоАП, по которым скидка 50% не применяется.
+// С 01.01.2025 при оплате в течение 30 дней со дня вынесения постановления — 75% суммы (ч. 1.3 ст. 32.2 КоАП).
+export const FINE_DISCOUNT_PERCENT = 25;
+export const FINE_DISCOUNT_DAYS = 30;
+/** Сумма со скидкой, с копейками: 750 ₽ → 562,50 ₽. */
+export const discountedAmount = (amount: number) => Math.round(amount * (100 - FINE_DISCOUNT_PERCENT)) / 100;
+
+// Статьи КоАП, по которым скидка не применяется.
 const NO_DISCOUNT = [
   /12\.1\D+1\.1/, /^12\.8\b/, /12\.9\D+6\b/, /12\.9\D+7\b/, /12\.10\D+3\b/, /^12\.24\b/, /^12\.26\b/, /12\.27\D+3\b/,
 ];
@@ -132,14 +172,14 @@ export interface FineInfo {
 export function fineInfo(f: Fine): FineInfo {
   const base = f.resolutionDate || f.violationDate;
   const allowed = discountAllowed(f.article);
-  const discountUntil = base && allowed ? base + 20 * DAY : undefined;
+  const discountUntil = base && allowed ? base + FINE_DISCOUNT_DAYS * DAY : undefined;
   const discountActive = !!discountUntil && f.status === 'unpaid' && startOfDay(Date.now()) <= startOfDay(discountUntil);
   const dueDate = base ? base + 70 * DAY : undefined;
   const overdue = f.status === 'unpaid' && !!dueDate && Date.now() > dueDate;
   return {
     discountUntil,
     discountActive,
-    toPay: discountActive ? Math.round(f.amount / 2) : f.amount,
+    toPay: discountActive ? discountedAmount(f.amount) : f.amount,
     dueDate,
     overdue,
     daysToDiscountEnd: discountUntil ? daysUntil(discountUntil) : undefined,
@@ -156,7 +196,10 @@ export function parseFineText(text: string): Partial<Fine> {
     t.match(/(?:сумм[аеы]|штраф[а]?|к оплате|размер)[^\d]{0,25}(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:руб|₽|р\.)/i) ||
     t.match(/(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(?:руб|₽|р\.)/i);
   if (amount) out.amount = parseFloat(amount[1].replace(/\s/g, '').replace(',', '.'));
-  const art = t.match(/(?:ст(?:атья|\.)?\s*)?(12\.\d{1,2}(?:\.\d)?(?:\s*ч(?:асть|\.)?\s*\d(?:\.\d)?)?)/i);
+  // статья: сначала ищем после «ст.», даты вида 12.10.2026 заранее убираем
+  const noDates = t.replace(/(?<!\d)\d{1,2}\.\d{2}\.(?:\d{4}|\d{2})(?!\d)/g, ' ');
+  const ART = '(12\\.\\d{1,2}(?!\\d)(?:\\.\\d)?(?:\\s*ч(?:асть|\\.)?\\s*\\d(?:\\.\\d)?)?)';
+  const art = noDates.match(new RegExp('ст(?:ать[а-яё]+|\\.)?\\s*' + ART, 'i')) || noDates.match(new RegExp('(?<![\\d.,])' + ART + '(?!\\s*(?:руб|₽|р\\.))', 'i'));
   if (art) out.article = 'ст. ' + art[1].replace(/\s+/g, ' ').replace(/ч(?:асть)?\.?\s*/i, 'ч.');
   // даты: игнорируем «оплатить до …» и т.п.
   const dateHits = Array.from(t.matchAll(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/g))
@@ -259,12 +302,12 @@ export function buildReminders(args: {
     if (f.status !== 'unpaid') continue;
     const fi = fineInfo(f);
     let level: Level = 'warn';
-    let text = `К оплате ${money(fi.toPay)}`;
+    let text = `К оплате ${money(fi.toPay, true)}`;
     if (fi.overdue) {
       level = 'danger';
       text += ' · срок оплаты истёк';
     } else if (fi.discountActive && fi.discountUntil) {
-      text += ` · скидка 50% до ${dateShort(fi.discountUntil)}`;
+      text += ` · скидка ${FINE_DISCOUNT_PERCENT}% до ${dateShort(fi.discountUntil)}`;
       if ((fi.daysToDiscountEnd ?? 99) <= 3) level = 'danger';
     } else if (fi.dueDate) {
       text += ` · оплатить до ${dateShort(fi.dueDate)}`;

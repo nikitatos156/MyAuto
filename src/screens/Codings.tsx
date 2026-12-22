@@ -105,7 +105,7 @@ export default function Codings() {
           </section>
         ))
       )}
-      <p className="hint-text">Источники: vag-coding.net, Ross-Tech, сводный список кодировок Audi B9, справочник BMW F30 (E-Sys), шпаргалка BMW G20, drive2; дооснащение TPMS — инструкции для Q7 4M (kaspa.rs) и TT RS (Audizine), комплекты Kufatec и K-Electronic для A4 8W / A5 F5. Каналы могут отличаться в зависимости от прошивки блока.</p>
+      <p className="hint-text">Источники: vag-coding.net, Ross-Tech, сводный список кодировок Audi B9, справочник BMW F30 (E-Sys), шпаргалка BMW G20, drive2; дооснащение TPMS — отчёты владельцев S5 B9, A4 B9 и Q7/Q8 (Audizine, AudiWorld), инструкция AIDU для A4 B9 / A5 F5. Каналы могут отличаться в зависимости от прошивки блока.</p>
       <CustomSheet open={addOpen} onClose={() => setAddOpen(false)} carId={car.id} />
     </div>
   );
